@@ -1,0 +1,43 @@
+{
+  "name": "dorothy-windows-desktop-preview",
+  "version": "1.2.10-preview.1",
+  "private": true,
+  "description": "Dorothy native Windows offline desktop UI, no providers",
+  "main": "main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/*.test.cjs",
+    "export:ui": "node export-ui.cjs",
+    "pack:win": "node build-win.cjs"
+  },
+  "devDependencies": {
+    "electron": "45.0.0",
+    "electron-builder": "26.15.3"
+  },
+  "build": {
+    "appId": "io.dorothy.windows.desktop.preview",
+    "productName": "Dorothy Windows Desktop Preview",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "main.cjs",
+      "protocol.cjs",
+      "package.json",
+      "out/**/*",
+      "LICENSE"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "npmRebuild": false,
+    "publish": null
+  }
+}

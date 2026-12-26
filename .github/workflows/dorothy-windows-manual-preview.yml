@@ -1,0 +1,87 @@
+name: Dorothy Windows Desktop UI P1 (candidate)
+on:
+  workflow_dispatch:
+  push:
+    branches: ['windows/p1-ui-preview']
+    paths: ['windows-preview/**', '.github/workflows/dorothy-windows-manual-preview.yml']
+permissions:
+  contents: read
+jobs:
+  windows-preview:
+    runs-on: windows-2022
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.24.0'
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            windows-preview/package-lock.json
+      - name: Install pinned upstream frontend dependencies, no lifecycle scripts
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Install pinned Electron build tools
+        working-directory: windows-preview
+        run: npm ci --no-audit --no-fund
+      - name: Local protocol policy tests
+        working-directory: windows-preview
+        run: npm test
+      - name: Build isolated upstream static dashboard (original design)
+        working-directory: windows-preview
+        run: npm run export:ui
+      - name: Launch unpackaged native Dorothy UI without CLI or account
+        working-directory: windows-preview
+        run: |
+          $nonce = [Guid]::NewGuid().ToString()
+          $env:DOROTHY_PREVIEW_SMOKE_NONCE = $nonce
+          $exe = (Resolve-Path .\node_modules\electron\dist\electron.exe).Path
+          $proc = Start-Process -FilePath $exe -ArgumentList '.', '--self-test-ui' -Wait -PassThru
+          if ($proc.ExitCode -ne 0) { throw "UI smoke failed ($($proc.ExitCode))" }
+          $dataRoot = Join-Path $env:APPDATA 'Dorothy-Windows-Desktop-Preview'
+          $data = Get-Content (Join-Path $dataRoot 'ui-smoke.json') -Raw | ConvertFrom-Json
+          if ($data.nonce -ne $nonce -or $data.platform -ne 'win32' -or $data.arch -ne 'x64' -or $data.packaged -or !$data.dashboardRendered -or $data.providerBridge -or !$data.settingsNavigated -or !$data.offlineFixture -or !$data.writesBlocked) { throw 'Unexpected unpackaged smoke result' }
+          New-Item -ItemType Directory -Path smoke -Force | Out-Null
+          Copy-Item (Join-Path $dataRoot 'ui-smoke.png') smoke/unpackaged.png
+          Copy-Item (Join-Path $dataRoot 'ui-smoke.json') smoke/unpackaged.json
+      - name: Build unsigned portable EXE (no publish)
+        working-directory: windows-preview
+        run: npm run pack:win
+      - name: Launch portable EXE without CLI or account
+        working-directory: windows-preview
+        run: |
+          $nonce = [Guid]::NewGuid().ToString()
+          $env:DOROTHY_PREVIEW_SMOKE_NONCE = $nonce
+          $files = @(Get-ChildItem release -File -Filter *.exe)
+          if ($files.Count -ne 1) { throw 'Expected exactly one portable EXE' }
+          $proc = Start-Process -FilePath $files[0].FullName -ArgumentList '--self-test-ui' -Wait -PassThru
+          if ($proc.ExitCode -ne 0) { throw "Packaged UI smoke failed ($($proc.ExitCode))" }
+          $dataRoot = Join-Path $env:APPDATA 'Dorothy-Windows-Desktop-Preview'
+          $data = Get-Content (Join-Path $dataRoot 'ui-smoke.json') -Raw | ConvertFrom-Json
+          if ($data.nonce -ne $nonce -or !$data.packaged -or $data.platform -ne 'win32' -or $data.arch -ne 'x64' -or !$data.dashboardRendered -or $data.providerBridge -or !$data.settingsNavigated -or !$data.offlineFixture -or !$data.writesBlocked) { throw 'Unexpected packaged smoke result' }
+          Copy-Item (Join-Path $dataRoot 'ui-smoke.png') smoke/packaged.png
+          Copy-Item (Join-Path $dataRoot 'ui-smoke.json') smoke/packaged.json
+      - name: Artifact hash
+        working-directory: windows-preview
+        run: |
+          $files = Get-ChildItem release -File -Filter *.exe
+          if (!$files) { throw 'Portable EXE not found' }
+          $files | Get-FileHash -Algorithm SHA256 | Format-List | Out-File release/SHA256.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dorothy-desktop-windows-x64-unsigned-preview
+          path: |
+            windows-preview/release/*.exe
+            windows-preview/release/SHA256.txt
+            windows-preview/smoke/*.png
+            windows-preview/smoke/*.json
+          if-no-files-found: error
+          retention-days: 3
