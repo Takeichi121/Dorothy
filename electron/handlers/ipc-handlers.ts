@@ -21,6 +21,7 @@ import { getProvider, getAllProviders } from '../providers';
 import { writeProgrammaticInput } from '../core/pty-manager';
 import { extractStatusLine } from '../utils/ansi';
 import { scheduleTick } from '../utils/agents-tick';
+import { getBashShell, getCommandShell, getUserShell, loginShellArgs, envWithPath, isWindows } from '../utils/shell';
 
 /**
  * Normalize a JIRA domain value to a full hostname.
@@ -133,9 +134,9 @@ function registerPtyHandlers(deps: IpcHandlerDependencies): void {
   // Create a new PTY terminal
   ipcMain.handle('pty:create', async (_event, { cwd, cols, rows }: { cwd?: string; cols?: number; rows?: number }) => {
     const id = uuidv4();
-    const shell = process.env.SHELL || '/bin/zsh';
+    const shell = getUserShell();
 
-    const ptyProcess = pty.spawn(shell, ['-l'], {
+    const ptyProcess = pty.spawn(shell, loginShellArgs(shell), {
       name: 'xterm-256color',
       cols: cols || 80,
       rows: rows || 24,
@@ -224,7 +225,7 @@ function registerAgentHandlers(deps: IpcHandlerDependencies): void {
     obsidianVaultPaths?: string[];
   }) => {
     const id = uuidv4();
-    const shell = '/bin/bash';
+    const shell = getBashShell();
 
     // Validate effort against allowed values to prevent shell injection
     const VALID_EFFORTS: AgentEffort[] = ['low', 'medium', 'high'];
@@ -325,14 +326,13 @@ function registerAgentHandlers(deps: IpcHandlerDependencies): void {
 
     let ptyProcess: pty.IPty;
     try {
-      ptyProcess = pty.spawn(shell, ['-l'], {
+      ptyProcess = pty.spawn(shell, loginShellArgs(shell), {
         name: 'xterm-256color',
         cols: 120,
         rows: 30,
         cwd,
         env: {
-          ...cleanEnv,
-          PATH: fullPath,
+          ...envWithPath(cleanEnv, fullPath),
           ...providerEnvVars,
         },
       });
@@ -509,14 +509,14 @@ function registerAgentHandlers(deps: IpcHandlerDependencies): void {
       // Local provider uses Claude provider env vars + Tasmania env vars
       const localProviderEnvVars = getProvider('claude').getPtyEnvVars(agent.id, agent.projectPath, agent.skills);
 
-      const newPty = pty.spawn('/bin/bash', ['-l'], {
+      const bashShell = getBashShell();
+      const newPty = pty.spawn(bashShell, loginShellArgs(bashShell), {
         name: 'xterm-256color',
         cols: 120,
         rows: 30,
         cwd,
         env: {
-          ...cleanEnvLocal,
-          PATH: fullPathForLocal,
+          ...envWithPath(cleanEnvLocal, fullPathForLocal),
           ...localProviderEnvVars,
           // Tasmania-specific env vars:
           // - ANTHROPIC_BASE_URL without /v1 (SDK appends /v1/messages)
@@ -939,12 +939,13 @@ function registerSkillHandlers(deps: IpcHandlerDependencies): void {
     }
 
     const fullPath = buildFullPath();
+    if (isWindows) throw Error('Skill installation is disabled in the Windows desktop preview.');
     const ptyProcess = pty.spawn('npx', npxArgs, {
       name: 'xterm-256color',
       cols: cols || 80,
       rows: rows || 24,
       cwd: os.homedir(),
-      env: { ...process.env, PATH: fullPath } as { [key: string]: string },
+      env: envWithPath(process.env, fullPath),
     });
 
     skillPtyProcesses.set(id, ptyProcess);
@@ -1119,7 +1120,7 @@ function registerPluginHandlers(deps: IpcHandlerDependencies): void {
   // contain broken completions like compdef from other tools)
   ipcMain.handle('plugin:install-start', async (_event, { command, cols, rows }: { command: string; cols?: number; rows?: number }) => {
     const id = uuidv4();
-    const shell = process.env.SHELL || '/bin/zsh';
+    const shell = getCommandShell();
 
     // If the command starts with /, it's a Claude CLI slash command - prefix with 'claude'
     const finalCommand = command.startsWith('/') ? `claude "${command}"` : command;
@@ -1136,7 +1137,7 @@ function registerPluginHandlers(deps: IpcHandlerDependencies): void {
       cols: cols || 80,
       rows: rows || 24,
       cwd: os.homedir(),
-      env: { ...process.env, PATH: fullPath } as { [key: string]: string },
+      env: envWithPath(process.env, fullPath),
     });
 
     pluginPtyProcesses.set(id, ptyProcess);
@@ -1994,7 +1995,12 @@ function registerShellHandlers(deps: IpcHandlerDependencies): void {
 
   // Open in external terminal
   ipcMain.handle('shell:open-terminal', async (_event, { cwd, command }: { cwd: string; command?: string }) => {
-    const shell = process.env.SHELL || '/bin/zsh';
+    if (isWindows) {
+      // P2 ships UI-only on Windows. Do not expose new cmd.exe interpolation routes.
+      return { success: false, error: 'External command launch is disabled in the Windows desktop preview.' };
+    }
+
+    const shell = getUserShell();
     const escapedCwd = cwd.replace(/'/g, "'\\''");
     const script = command
       ? `tell application "Terminal" to do script "cd '${escapedCwd}' && ${command}"`
@@ -2017,8 +2023,9 @@ function registerShellHandlers(deps: IpcHandlerDependencies): void {
 
   // Execute arbitrary command (uses PTY)
   ipcMain.handle('shell:exec', async (_event, { command, cwd }: { command: string; cwd?: string }) => {
+    if (isWindows) return { success: false, error: 'Command execution is disabled in the Windows desktop preview.' };
     return new Promise((resolve) => {
-      const shell = process.env.SHELL || '/bin/zsh';
+      const shell = getUserShell();
       const ptyProcess = pty.spawn(shell, ['-l', '-c', command], {
         name: 'xterm-256color',
         cols: 80,
@@ -2046,9 +2053,9 @@ function registerShellHandlers(deps: IpcHandlerDependencies): void {
   // Start a new quick terminal PTY
   ipcMain.handle('shell:startPty', async (_event, { cwd, cols, rows }: { cwd?: string; cols?: number; rows?: number }) => {
     const id = uuidv4();
-    const shell = process.env.SHELL || '/bin/zsh';
+    const shell = getUserShell();
 
-    const ptyProcess = pty.spawn(shell, ['-l'], {
+    const ptyProcess = pty.spawn(shell, loginShellArgs(shell), {
       name: 'xterm-256color',
       cols: cols || 80,
       rows: rows || 24,

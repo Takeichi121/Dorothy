@@ -1,0 +1,85 @@
+name: Dorothy Windows Community Port P2 (candidate)
+on:
+  workflow_dispatch:
+  push:
+    branches: ['windows/p2-community-port']
+    paths: ['windows-preview/**', '.github/workflows/dorothy-windows-community-preview.yml']
+permissions:
+  contents: read
+jobs:
+  windows-preview:
+    runs-on: windows-2022
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.24.0'
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            windows-preview/package-lock.json
+      - name: Install pinned upstream frontend dependencies, no lifecycle scripts
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Install pinned Electron build tools
+        working-directory: windows-preview
+        run: npm ci --no-audit --no-fund
+      - name: Download pinned Electron 45 runtime
+        working-directory: windows-preview
+        run: |
+          node .\node_modules\electron\install.js
+          if ($LASTEXITCODE -ne 0) { throw 'Electron runtime download failed' }
+          if (!(Test-Path .\node_modules\electron\dist\electron.exe)) { throw 'Electron executable still missing' }
+          $bin = (Resolve-Path .\node_modules\electron\dist\electron.exe).Path
+          $version = (Get-Item $bin).VersionInfo.ProductVersion
+          if (!$version.StartsWith('45.0.0')) { throw "Unexpected Electron runtime: $version" }
+      - name: Community Windows adapter fixture tests
+        run: npx --no-install vitest run __tests__/electron/utils/windows-community-shell.test.ts
+      - name: Local protocol policy tests
+        working-directory: windows-preview
+        run: npm test
+      - name: Build isolated upstream static dashboard (original design)
+        working-directory: windows-preview
+        run: npm run export:ui
+      - name: Launch unpackaged native Dorothy UI without CLI or account
+        working-directory: windows-preview
+        run: node .\run-ui-smoke.cjs unpackaged
+      - name: Build unsigned portable EXE (no publish)
+        working-directory: windows-preview
+        run: npm run pack:win
+      - name: Launch portable EXE without CLI or account
+        working-directory: windows-preview
+        run: node .\run-ui-smoke.cjs packaged
+      - name: Artifact hash
+        working-directory: windows-preview
+        run: |
+          $files = Get-ChildItem release -File -Filter *.exe
+          if (!$files) { throw 'Portable EXE not found' }
+          $files | Get-FileHash -Algorithm SHA256 | Format-List | Out-File release/SHA256.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dorothy-community-p2-windows-x64-unsigned-preview
+          path: |
+            windows-preview/release/*.exe
+            windows-preview/release/SHA256.txt
+            windows-preview/smoke/*.png
+            windows-preview/smoke/*.json
+            windows-preview/smoke/*-diagnostic.txt
+          if-no-files-found: error
+          retention-days: 3
+      - name: Upload diagnostic evidence only if native launch failed
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dorothy-community-p2-ui-diagnostics
+          path: windows-preview/smoke/*-diagnostic.txt
+          if-no-files-found: ignore
+          retention-days: 3
