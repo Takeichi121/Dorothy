@@ -23,9 +23,9 @@ test('absolute app argument and explicit cwd survive spaces and a different exec
  assert.deepEqual(packaged.args,['--self-test-ui']);assert.equal(packaged.options.cwd,root);
 });
 test('validate result refuses old nonce, no navigation, wrong packaged state, absent test fields',()=>{
- const valid={nonce,platform:'win32',arch:'x64',packaged:false,dashboardRendered:true,settingsNavigated:'/settings/',providerBridge:false,offlineFixture:true,writesBlocked:true};
+ const valid={nonce,platform:'win32',arch:'x64',packaged:false,dashboardRendered:true,settingsNavigated:'/settings/',settingsNavigationMode:'sidebar',settingsViewportWidth:1440,providerBridge:false,offlineFixture:true,writesBlocked:true};
  assert.equal(validateResult(valid,nonce,'unpackaged'),valid);
- for(const changed of [{nonce:'old'},{packaged:true},{settingsNavigated:'/other'},{writesBlocked:false},{providerBridge:true}])assert.throws(()=>validateResult({...valid,...changed},nonce,'unpackaged'));
+ for(const changed of [{nonce:'old'},{packaged:true},{settingsNavigated:'/other'},{settingsNavigationMode:'drawer'},{settingsViewportWidth:900},{writesBlocked:false},{providerBridge:true}])assert.throws(()=>validateResult({...valid,...changed},nonce,'unpackaged'));
 });
 test('diagnostic redaction omits home paths and key assignments',()=>{
  assert.equal(sanitize('C:\\Users\\Test secret=abc https://example.test?a=b',{USERPROFILE:'C:\\Users\\Test'}),'<USERPROFILE> <redacted> <external-url>');
@@ -46,7 +46,7 @@ async function simulate(t,{loadFail=false,missing=false,screenshotFail=false,ele
   constructor(opts){observations.options=opts;this.webContents=new EventEmitter();this.webContents.setWindowOpenHandler=()=>{};
    this.webContents.executeJavaScript=async script=>{
     observations.js.push(script);
-    return script.includes('Settings navigation timed out')?'/settings/':true;
+    return script.includes('Navigation did not render the expected offline Settings panel')?{pathname:'/settings/',mode:'sidebar',viewportWidth:1440}:true;
    };
    this.webContents.capturePage=async()=>{observations.capture=true;assert.equal(observations.shown,true);return {isEmpty:()=>screenshotFail,toPNG:()=>Buffer.from('fixture png')};};
   }
@@ -62,7 +62,7 @@ async function simulate(t,{loadFail=false,missing=false,screenshotFail=false,ele
  }}};
  const code=fs.readFileSync(path.join(__dirname,'../main.cjs'),'utf8');
  const fakeProcess={platform:'win32',arch:'x64',argv:['electron',appDir,'--self-test-ui'],env:{APPDATA:appData,DOROTHY_PREVIEW_SMOKE_NONCE:nonce},exit:code=>finish(code)};
- vm.runInNewContext(code,{require:id=>{if(id==='electron'){if(electronImportFail)throw Error('mock import failure');return electron;}if(id==='./protocol.cjs')return require('../protocol.cjs');return require(id);},__dirname:appDir,process:fakeProcess,console:{error:()=>{}},setTimeout,clearTimeout});
+ vm.runInNewContext(code,{require:id=>{if(id==='electron'){if(electronImportFail)throw Error('mock import failure');return electron;}if(id==='./protocol.cjs')return require('../protocol.cjs');if(id==='./navigation-smoke.cjs')return require('../navigation-smoke.cjs');return require(id);},__dirname:appDir,process:fakeProcess,console:{error:()=>{}},setTimeout,clearTimeout});
  const codeResult=await complete;
  const trace=fs.readFileSync(path.join(profile,'ui-smoke-'+nonce+'.jsonl'),'utf8').trim().split('\n').map(JSON.parse);
  return {codeResult,trace,observations,profile};

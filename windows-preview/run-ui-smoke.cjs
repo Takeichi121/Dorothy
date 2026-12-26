@@ -26,7 +26,7 @@ function sanitize(text,parent=process.env){
  return s.replace(/https?:\/\/[^\s]+/gi,'<external-url>').replace(/(?:token|key|password|secret)=[^\s&]+/gi,'<redacted>').slice(-12000);
 }
 function validateResult(data,nonce,mode){
- if(data?.nonce!==nonce||data.platform!=='win32'||data.arch!=='x64'||data.packaged!==(mode==='packaged')||data.dashboardRendered!==true||data.providerBridge!==false||typeof data.settingsNavigated!=='string'||!/^\/settings(?:\/|$)/.test(data.settingsNavigated)||data.offlineFixture!==true||data.writesBlocked!==true)throw Error('Unexpected native UI smoke result');
+ if(data?.nonce!==nonce||data.platform!=='win32'||data.arch!=='x64'||data.packaged!==(mode==='packaged')||data.dashboardRendered!==true||data.providerBridge!==false||typeof data.settingsNavigated!=='string'||!/^\/settings(?:\/|$)/.test(data.settingsNavigated)||!Number.isInteger(data.settingsViewportWidth)||data.settingsViewportWidth<1||data.settingsNavigationMode!==(data.settingsViewportWidth<1024?'drawer':'sidebar')||data.offlineFixture!==true||data.writesBlocked!==true)throw Error('Unexpected native UI smoke result');
  return data;
 }
 function execute(mode){

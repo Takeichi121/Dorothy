@@ -1,6 +1,7 @@
 'use strict';
 const fs=require('node:fs');
 const path=require('node:path');
+const {navigateSettings}=require('./navigation-smoke.cjs');
 
 // Smoke trace exists before Electron imports / BrowserWindow startup. It records fixed
 // phase names and sanitized failures, never argv, credentials, renderer logs or user data.
@@ -115,13 +116,8 @@ async function boot({BrowserWindow,protocol,session,allowedURL,createResponder})
  await win.webContents.executeJavaScript(`(async()=>{const r=await fetch('/api/claude',{method:'POST'});if(r.status!==405)throw Error('Writes not blocked');return true;})()`);
  trace('write-rejection-pass');
  trace('settings-navigation-start');
- const settingsNavigated=await win.webContents.executeJavaScript(`(async()=>{
-  const nav=Array.from(document.querySelectorAll('a')).find(a=>a.getAttribute('href')?.startsWith('/settings'));
-  if(!nav)throw Error('Upstream Settings navigation missing');
-  nav.click();
-  for(let i=0;i<80;i++){if(location.pathname.startsWith('/settings')&&document.body.innerText.includes('offline UI only'))return location.pathname;await new Promise(r=>setTimeout(r,150));}
-  throw Error('Settings navigation timed out');
- })()`);
+ const navigation=await win.webContents.executeJavaScript('('+navigateSettings.toString()+')()');
+ const settingsNavigated=navigation.pathname;
  trace('settings-navigation-pass');
  await win.loadURL('app://dorothy/');
  await win.webContents.executeJavaScript(dashboardWait);
@@ -131,7 +127,7 @@ async function boot({BrowserWindow,protocol,session,allowedURL,createResponder})
  trace('screenshot-start');
  const img=await win.webContents.capturePage();if(img.isEmpty())throw Error('Empty screenshot');
  trace('screenshot-pass');
- const output={nonce,platform:process.platform,arch:process.arch,packaged:app.isPackaged,dashboardRendered:true,settingsNavigated,providerBridge:false,offlineFixture:true,writesBlocked:true};
+ const output={nonce,platform:process.platform,arch:process.arch,packaged:app.isPackaged,dashboardRendered:true,settingsNavigated,settingsNavigationMode:navigation.mode,settingsViewportWidth:navigation.viewportWidth,providerBridge:false,offlineFixture:true,writesBlocked:true};
  fs.writeFileSync(path.join(app.getPath('userData'),'ui-smoke.png'),img.toPNG());
  fs.writeFileSync(path.join(app.getPath('userData'),'ui-smoke.json'),JSON.stringify(output,null,2));
  trace('complete');

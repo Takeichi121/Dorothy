@@ -19,6 +19,13 @@ try{
  if(!content.includes(needle))throw Error('Unexpected upstream layout: review exact source');
  content=content.replace(needle,'<div role="status" className="p-2 text-center text-sm bg-amber-100 text-amber-900">Dorothy Windows desktop preview — offline UI only · agent execution disabled</div>'+needle);
  fs.writeFileSync(layout,content);
+ // Hydration marker is emitted only by the copied ClientLayout's effect (never static HTML).
+ const clientLayout=path.join(stage,'src/components/ClientLayout.tsx');
+ let clientSource=fs.readFileSync(clientLayout,'utf8');
+ const clientNeedle='  const isMobile = useIsMobile();';
+ if(clientSource.split(clientNeedle).length!==2)throw Error('Unexpected responsive layout: review exact source');
+ clientSource=clientSource.replace(clientNeedle,clientNeedle+"\n  useEffect(() => { document.documentElement.setAttribute('data-dorothy-preview-hydrated', 'true'); return () => document.documentElement.removeAttribute('data-dorothy-preview-hydrated'); }, []);");
+ fs.writeFileSync(clientLayout,clientSource);
  const agents=path.join(stage,'src/app/agents/page.tsx');
  let agentSource=fs.readFileSync(agents,'utf8');
  const condition="if (!hasElectron && typeof window !== 'undefined')";

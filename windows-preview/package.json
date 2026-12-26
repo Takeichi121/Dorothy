@@ -23,6 +23,7 @@
     "files": [
       "main.cjs",
       "protocol.cjs",
+      "navigation-smoke.cjs",
       "package.json",
       "out/**/*",
       "LICENSE"
