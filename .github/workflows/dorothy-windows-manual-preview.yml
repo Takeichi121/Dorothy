@@ -32,6 +32,15 @@ jobs:
       - name: Install pinned Electron build tools
         working-directory: windows-preview
         run: npm ci --no-audit --no-fund
+      - name: Download pinned Electron 45 runtime
+        working-directory: windows-preview
+        run: |
+          node .\node_modules\electron\install.js
+          if ($LASTEXITCODE -ne 0) { throw 'Electron runtime download failed' }
+          if (!(Test-Path .\node_modules\electron\dist\electron.exe)) { throw 'Electron executable still missing' }
+          $bin = (Resolve-Path .\node_modules\electron\dist\electron.exe).Path
+          $version = (Get-Item $bin).VersionInfo.ProductVersion
+          if (!$version.StartsWith('45.0.0')) { throw "Unexpected Electron runtime: $version" }
       - name: Local protocol policy tests
         working-directory: windows-preview
         run: npm test
