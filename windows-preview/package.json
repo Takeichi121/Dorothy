@@ -1,14 +1,15 @@
 {
   "name": "dorothy-windows-desktop-preview",
-  "version": "1.2.10-preview.2",
+  "version": "1.2.10-preview.3",
   "private": true,
-  "description": "Dorothy native Windows Community Port P2 desktop UI, no providers",
+  "description": "Dorothy Windows P3 installer candidate, offline UI preview, no providers",
   "main": "main.cjs",
   "scripts": {
     "start": "electron .",
     "test": "node --test test/*.test.cjs",
     "export:ui": "node export-ui.cjs",
-    "pack:win": "node build-win.cjs"
+    "pack:win": "node build-win.cjs",
+    "pack:installer": "node build-installer.cjs"
   },
   "devDependencies": {
     "electron": "45.0.0",

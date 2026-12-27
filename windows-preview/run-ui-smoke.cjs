@@ -29,11 +29,12 @@ function validateResult(data,nonce,mode){
  if(data?.nonce!==nonce||data.platform!=='win32'||data.arch!=='x64'||data.packaged!==(mode==='packaged')||data.dashboardRendered!==true||data.providerBridge!==false||typeof data.settingsNavigated!=='string'||!/^\/settings(?:\/|$)/.test(data.settingsNavigated)||!Number.isInteger(data.settingsViewportWidth)||data.settingsViewportWidth<1||data.settingsNavigationMode!==(data.settingsViewportWidth<1024?'drawer':'sidebar')||data.offlineFixture!==true||data.writesBlocked!==true)throw Error('Unexpected native UI smoke result');
  return data;
 }
-function execute(mode){
+function execute(mode, exactExe=null, label=mode){
  if(process.platform!=='win32'||process.arch!=='x64')throw Error('Native Windows x64 smoke only.');
  const root=path.resolve(__dirname);
  let exe;
  if(mode==='unpackaged')exe=path.join(root,'node_modules','electron','dist','electron.exe');
+ else if(mode==='packaged' && exactExe){exe=path.resolve(exactExe);}
  else if(mode==='packaged'){
   const release=path.join(root,'release');
   const files=fs.readdirSync(release,{withFileTypes:true}).filter(x=>x.isFile()&&x.name.endsWith('.exe'));
@@ -52,15 +53,15 @@ function execute(mode){
  const trace=fs.existsSync(traceFile)?sanitize(fs.readFileSync(traceFile,'utf8')):'No main-process trace was created. Electron did not reach smoke entry, or trace initialization failed.';
  const stderr=sanitize(result.stderr);
  const stdout=sanitize(result.stdout);
- fs.writeFileSync(path.join(output,mode+'-diagnostic.txt'),['trace:',trace,'stderr:',stderr,'stdout:',stdout].join('\n'));
+ fs.writeFileSync(path.join(output,label+'-diagnostic.txt'),['trace:',trace,'stderr:',stderr,'stdout:',stdout].join('\n'));
  try{
   if(result.error)throw Error('Electron launch error: '+result.error.message);
   if(result.status!==0)throw Error('Electron UI smoke failed ('+result.status+', signal '+result.signal+')');
   const data=validateResult(JSON.parse(fs.readFileSync(path.join(profile,'ui-smoke.json'),'utf8')),nonce,mode);
   const image=fs.readFileSync(path.join(profile,'ui-smoke.png'));
   if(image.length<100||!image.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])))throw Error('UI smoke PNG is invalid');
-  fs.writeFileSync(path.join(output,mode+'.png'),image);
-  fs.writeFileSync(path.join(output,mode+'.json'),JSON.stringify(data,null,2));
+  fs.writeFileSync(path.join(output,label+'.png'),image);
+  fs.writeFileSync(path.join(output,label+'.json'),JSON.stringify(data,null,2));
   console.log('PASS native UI smoke:',mode);
  }catch(e){
   console.error(sanitize(e.message)+'\n'+trace+'\nstderr:\n'+stderr+'\nstdout:\n'+stdout);
@@ -70,4 +71,4 @@ function execute(mode){
 if(require.main===module){
  try{execute(process.argv[2]);}catch(error){console.error(sanitize(error.message));process.exitCode=1;}
 }
-module.exports={makeLaunchSpec,sanitize,validateResult};
+module.exports={makeLaunchSpec,sanitize,validateResult,execute};
